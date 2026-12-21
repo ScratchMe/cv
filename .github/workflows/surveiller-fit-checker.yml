@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Appeler la fonction gemini-fit
+        id: sonde
         env:
           FUNCTION_URL: https://tpreesulucfsyalaipcj.supabase.co/functions/v1/gemini-fit
           # Clé « anon » publique du projet (la même que dans js/data.js) : pas un secret.
@@ -41,7 +42,7 @@ jobs:
               --data "$body" 2>/dev/null || true
           }
           verdict() {
-            if [ "$1" = "200" ] && grep -q '"score"' /tmp/reponse.json; then return 0; fi
+            if [ "$1" = "200" ] && grep -q '"score"' /tmp/reponse.json; then echo "analyse=ok" >> "$GITHUB_OUTPUT"; return 0; fi
             if [ "$1" = "429" ]; then echo "Rate limit atteint (HTTP 429) : la fonction répond, c'est bon signe."; return 0; fi
             return 1
           }
@@ -57,7 +58,9 @@ jobs:
 
       # Une issue (label fit-checker-down) avec le lien vers le projet Supabase
       # (bouton « Restore » si le projet est en pause). Un commentaire sur
-      # l'issue déjà ouverte si la panne se répète, jamais de doublon.
+      # l'issue déjà ouverte si la panne se répète, jamais de doublon. L'issue
+      # est assignée au propriétaire du dépôt : sans ça, GitHub n'envoyait que
+      # le mail générique « Run failed » (panne des 8 et 9 déc. 2026).
       - name: Signaler la panne via une issue
         if: failure()
         uses: actions/github-script@v8
@@ -68,7 +71,7 @@ jobs:
             const body = [
               "La sonde quotidienne n'a pas obtenu de réponse valide de la fonction Supabase `gemini-fit` (deux essais à 60 s d'intervalle).",
               "",
-              "À vérifier, dans l'ordre :",
+              "**Souvent une surcharge passagère chez Google : dans ce cas, rien à faire, cette issue se ferme toute seule dès que la sonde repasse.** Si la panne dure plus de deux jours, vérifier dans l'ordre :",
               "1. Le projet Supabase est-il en pause ? https://supabase.com/dashboard/project/tpreesulucfsyalaipcj (bouton **Restore**).",
               "2. Le solde prépayé Gemini est-il à zéro ? https://aistudio.google.com/billing — recharger 5 $ (compte en prépayé : à zéro, toutes les clés s'arrêtent). Plafond mensuel dépassé ? Page « Spend ».",
               "3. Les logs de la fonction : https://supabase.com/dashboard/project/tpreesulucfsyalaipcj/functions/gemini-fit/logs",
@@ -97,5 +100,37 @@ jobs:
                 title,
                 body,
                 labels: ["fit-checker-down"],
+                assignees: [context.repo.owner],
+              });
+            }
+
+      # Retour à la normale : on le dit et on ferme. Seulement sur une vraie
+      # analyse (200 avec score) : un 429 prouve que la fonction répond, pas
+      # que Gemini fonctionne.
+      - name: Fermer l'issue au retour à la normale
+        if: steps.sonde.outputs.analyse == 'ok'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const ouvertes = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              labels: "fit-checker-down",
+            });
+            for (const issue of ouvertes.data) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                body: `✅ Le Fit-Checker répond de nouveau : ${runUrl}`,
+              });
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                state: "closed",
+                state_reason: "completed",
               });
             }

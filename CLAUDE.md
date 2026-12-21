@@ -129,7 +129,10 @@ donnée : tout le contenu vit dans `js/data.js`, le rendu dans `js/app.js`.
   `pr-checks.yml` rejoue les deux sur chaque PR sans commit.
 - `.github/workflows/surveiller-fit-checker.yml` : sonde quotidienne de
   bout en bout de la fonction Supabase (vrai POST, OK si 200 avec `score`
-  ou 429, second essai à 60 s, issue `fit-checker-down` sinon). Le projet
+  ou 429, second essai à 60 s, issue `fit-checker-down` sinon, assignée à
+  Antoine pour que GitHub lui écrive, et fermée automatiquement à la première
+  analyse réussie ; depuis déc. 2026, après une panne de deux jours passée
+  inaperçue). Le projet
   Supabase est en **plan Free** : mis en pause après 7 jours sans requête
   API — et les appels à la fonction ne comptent pas, seules les lectures
   de la base comptent, d'où `keepalive.yml` + la table `public.keepalive`
@@ -181,7 +184,10 @@ plein ont tous les deux été essayés et jugés trop nets avant ça.
   modèles) ; `thinking_level` reste omis pour garder le défaut de chaque
   modèle. Les modèles de la liste ont été testés un par un avec ce format
   de requête : un modèle qui le refuserait renverrait un 400, qui arrête toute
-  la liste de repli.
+  la liste de repli. Chaque modèle a 28 s au plus (`MODEL_TIMEOUT_MS`, déc.
+  2026) : sans délai, un modèle muet bloquait le repli. 3 × 28 s doit rester
+  sous les 90 s du navigateur et de la sonde : allonger la liste oblige à
+  baisser ce délai.
 - **Contenu jamais "IA-sonnant"** : pas de superposition de noms abstraits
   ("Coordination transverse de X avec délégation de Y"), pas de
   construction répétitive "X n'est pas Y, c'est Z". Antoine relit chaque
