@@ -33,6 +33,13 @@ const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
 //   toucher au code.
 const GEMINI_MODEL_CANDIDATES = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest"];
 
+// Délai maximal par modèle. Sans lui, un modèle qui ne répond jamais bloquait
+// toute la liste de repli (cause probable de la panne du 9 déc. 2026 : aucune
+// réponse en 90 s). Une analyse normale prend 6 à 20 s (mesuré sur 40 sondes) ;
+// 3 modèles × 28 s = 84 s, sous les 90 s au bout desquelles js/gemini.js et la
+// sonde quotidienne abandonnent. À revoir si la liste de modèles s'allonge.
+const MODEL_TIMEOUT_MS = 28_000;
+
 // Autorise uniquement ton site à appeler cette fonction (CORS).
 const ALLOWED_ORIGIN = "https://cv.antoine.berthaud.me";
 
@@ -156,6 +163,9 @@ async function callGeminiWithFallback(prompt: string): Promise<{ data: any; mode
           // défaut de chaque modèle — les niveaux acceptés varient, et un 400
           // arrête toute la liste de repli.
         }),
+        // Couvre aussi la lecture du corps de la réponse. Le dépassement
+        // arrive dans le `catch`, qui passe au modèle suivant.
+        signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
       });
 
       if (res.ok) {
@@ -177,6 +187,7 @@ async function callGeminiWithFallback(prompt: string): Promise<{ data: any; mode
     } catch (err) {
       if (err instanceof NonRetriableError) throw err;
       lastError = `${model} → ${err.message}`;
+      console.log(`gemini-fit: ${lastError}, tentative avec le modèle suivant`);
       continue;
     }
   }
